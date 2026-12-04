@@ -1,10 +1,11 @@
+mod four;
 mod one;
-mod two;
 mod three;
+mod two;
 
 use std::{path::Path, process::exit};
 
-const FNS: &[fn(&Path)] = &[one::run, two::run, three::run];
+const FNS: &[fn(&Path)] = &[one::run, two::run, three::run, four::run];
 
 pub fn run(n: u32, f: &Path) {
     let i = (n - 1) as usize;
