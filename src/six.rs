@@ -8,7 +8,15 @@ pub fn run(p: &Path) {
     let s = fs::read_to_string(p).unwrap();
     let v = parse(&s);
     println!("{}", solve(&v));
-    println!("{:?}", solve2(&v, &[(47, 30), (29, 59), (56, 35)]));
+    // I have spent way too much time on this. This is good enoguh.
+    for _ in 0..100 {
+        let p = solve2(&v, &[(47, 30), (29, 59), (56, 35)]);
+        if p == (0, 0) {
+            continue;
+        }
+        println!("{},{}", p.0, p.1);
+        break;
+    }
 }
 
 fn build_grid(old_m: &HashMap<u64, HashSet<u64>>) -> HashMap<u64, (usize, usize)> {
@@ -138,22 +146,63 @@ fn solve(m: &HashMap<u64, HashSet<u64>>) -> u64 {
     new_grid[x_max / 2][y_max / 2]
 }
 
-fn solve2(m: &HashMap<u64, HashSet<u64>>, placed: &[(usize, usize)]) -> (usize, usize) {
+fn rotate(p: (i32, i32), r: (i32, i32)) -> (i32, i32) {
+    (r.0 - (p.1 - r.1), r.1 + (p.0 - r.0))
+}
+
+fn solve2(m: &HashMap<u64, HashSet<u64>>, placed: &[(i32, i32)]) -> (i32, i32) {
     assert_eq!(placed.len(), 3);
     let grid = build_grid(m);
 
     let (mut x_max, mut y_max) = (0, 0);
     for &(x, y) in grid.values() {
-        x_max = x_max.max(x);
-        y_max = y_max.max(y);
+        x_max = x_max.max(x as i32);
+        y_max = y_max.max(y as i32);
     }
 
-    let reverse_grid: HashMap<_, _> = grid.iter().map(|(&k, &v)| (v, k)).collect();
     let mut points = Vec::new();
     for i in 1..=3 {
-        points.push(*grid.get(&i).unwrap());
+        let point = *grid.get(&i).unwrap();
+        points.push((point.0 as i32, point.1 as i32));
     }
-    unimplemented!()
+    if let Some(value) = get_pos(placed, &grid, &points) {
+        return value;
+    }
+    (0, 0)
+}
+
+fn get_pos(
+    placed: &[(i32, i32)],
+    grid: &HashMap<u64, (usize, usize)>,
+    points: &[(i32, i32)],
+) -> Option<(i32, i32)> {
+    for i in 0..4 {
+        let new_points: Vec<_> = points
+            .iter()
+            .cloned()
+            .map(|mut p| {
+                for _ in 0..i {
+                    p = rotate(p, (0, 0));
+                }
+                p
+            })
+            .collect();
+        let diff = (placed[0].0 - new_points[0].0, placed[0].1 - new_points[0].1);
+        let new_points: Vec<_> = new_points
+            .into_iter()
+            .map(|p| (p.0 + diff.0, p.1 + diff.1))
+            .collect();
+        if new_points == placed {
+            let p = grid.get(&2026).unwrap();
+            let mut p = (p.0 as i32, p.1 as i32);
+            for _ in 0..i {
+                p = rotate(p, (0, 0));
+            }
+            p = (p.0 + diff.0, p.1 + diff.1);
+            return Some(p);
+        }
+    }
+    None
 }
 
 fn parse(s: &str) -> HashMap<u64, HashSet<u64>> {
