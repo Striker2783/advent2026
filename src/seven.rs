@@ -38,37 +38,137 @@ fn solve(v: &[(String, Instruction)]) -> (i32, i32) {
 }
 
 fn solve2(v: &[(String, Instruction)]) -> (i32, i32) {
-    let mut positions = HashMap::new();
-    let mut queue = VecDeque::new();
-    v.iter().for_each(|p| queue.push_back(p.clone()));
-    let mut needed: HashSet<String> = vec!["HSGQ", "SCPTNS"]
-        .into_iter()
-        .map(|s| s.to_string())
-        .collect();
-
-    positions.insert("JD".to_string(), (1,1));
-
-    let mut count = 0;
-    while let Some((id, instruction)) = queue.pop_front() {
-        count += 1;
-        if count > 10000 {
-            queue.push_back((id.clone(), instruction));
-            println!("{queue:?}");
-            break;
-        }
-        let position = instruction.get_others(&id, &positions);
-        match position {
-            Some((a, x, y)) => {
-                positions.insert(a.clone(), (x, y));
-                count = 0;
+    let mut set = HashSet::new();
+    for (id, instruction) in v {
+        let mut to_be_added = vec![id];
+        match instruction {
+            Instruction::At(_, _) => (),
+            Instruction::Between(a, b) => {
+                to_be_added.push(a);
+                to_be_added.push(b);
             }
-            None => queue.push_back((id.clone(), instruction)),
+            Instruction::From(_, _, a) => to_be_added.push(a),
+        }
+        for a in to_be_added {
+            set.insert(a.to_string());
+        }
+    }
+    let map: HashMap<_, _> = set.into_iter().enumerate().map(|(a, b)| (b, a)).collect();
+
+    let (mut lhs, mut rhs) = (Vec::new(), Vec::new());
+    for (id, instruction) in v {
+        let (l, r) = instruction.get_row(id, &map);
+        lhs.push(l);
+        rhs.push(r);
+    }
+
+    let (lhs, rhs) = rref(&lhs, &rhs).unwrap();
+
+    let &x_id = map.get("X").unwrap();
+    for i in 0..lhs.len() {
+        if lhs[i][x_id] > 0.0 {
+            return (rhs[i].0 as i32, rhs[i].1 as i32);
         }
     }
 
-    println!("{positions:?}");
-    println!("{}", positions.len());
-    *positions.get("X").unwrap()
+    unreachable!()
+}
+
+// I'm not going to try to write a reduced-row echelon form algorithm because I've done it before and I don't have the time.
+// Credit: Gemini
+fn rref(lhs: &[Vec<f64>], rhs: &[(f64, f64)]) -> Option<(Vec<Vec<f64>>, Vec<(f64, f64)>)> {
+    let rows = lhs.len();
+    if rows == 0 || rhs.len() != rows {
+        return None;
+    }
+    let cols = lhs[0].len();
+    let rhs_cols = 2; // (f64, f64) has 2 columns
+
+    // 1. Build the augmented matrix [LHS | RHS]
+    let mut aug: Vec<Vec<f64>> = Vec::with_capacity(rows);
+    for i in 0..rows {
+        if lhs[i].len() != cols {
+            return None; // Invalid matrix dimensions
+        }
+        let mut row = Vec::with_capacity(cols + rhs_cols);
+        row.extend(&lhs[i]);
+        row.push(rhs[i].0);
+        row.push(rhs[i].1);
+        aug.push(row);
+    }
+
+    let total_cols = cols + rhs_cols;
+    let mut lead = 0;
+
+    // 2. Gauss-Jordan Elimination
+    for r in 0..rows {
+        if total_cols <= lead {
+            break;
+        }
+
+        // Partial pivoting: find the row with the maximum absolute value in the current column
+        let mut i = r;
+        while aug[i][lead].abs() < 1e-12 {
+            i += 1;
+            if rows == i {
+                i = r;
+                lead += 1;
+                if total_cols == lead {
+                    // Clean up and separate back before returning
+                    return Some(extract_result(&aug, cols, rows));
+                }
+            }
+        }
+
+        // Swap rows r and i
+        aug.swap(r, i);
+
+        // Normalize the pivot row
+        let val = aug[r][lead];
+        if val.abs() > 1e-12 {
+            for c in 0..total_cols {
+                aug[r][c] /= val;
+            }
+        }
+
+        // Eliminate other rows in this column
+        for i in 0..rows {
+            if i != r {
+                let factor = aug[i][lead];
+                for c in 0..total_cols {
+                    let sub = aug[r][c] * factor;
+                    aug[i][c] -= sub;
+                    // Clean up near-zero floating point noise
+                    if aug[i][c].abs() < 1e-12 {
+                        aug[i][c] = 0.0;
+                    }
+                }
+            }
+        }
+        lead += 1;
+    }
+
+    Some(extract_result(&aug, cols, rows))
+}
+
+fn extract_result(aug: &[Vec<f64>], cols: usize, rows: usize) -> (Vec<Vec<f64>>, Vec<(f64, f64)>) {
+    let mut new_lhs = vec![vec![0.0; cols]; rows];
+    let mut new_rhs = vec![(0.0, 0.0); rows];
+
+    for i in 0..rows {
+        for j in 0..cols {
+            let val = aug[i][j];
+            new_lhs[i][j] = if val.abs() < 1e-12 { 0.0 } else { val };
+        }
+        let r0 = aug[i][cols];
+        let r1 = aug[i][cols + 1];
+        new_rhs[i] = (
+            if r0.abs() < 1e-12 { 0.0 } else { r0 },
+            if r1.abs() < 1e-12 { 0.0 } else { r1 },
+        );
+    }
+
+    (new_lhs, new_rhs)
 }
 
 fn parse(s: &str) -> Vec<(String, Instruction)> {
@@ -82,6 +182,25 @@ enum Instruction {
     From(i32, i32, String),
 }
 impl Instruction {
+    fn get_row(&self, id: &str, map: &HashMap<String, usize>) -> (Vec<f64>, (f64, f64)) {
+        let mut v = vec![0.0; map.len()];
+        v[*map.get(id).unwrap()] = 1.0;
+        let rhs = match self {
+            Instruction::At(x, y) => (*x as f64, *y as f64),
+            Instruction::Between(a, b) => {
+                let (a, b) = (*map.get(a).unwrap(), *map.get(b).unwrap());
+                v[a] = -0.5;
+                v[b] = -0.5;
+                (0.0, 0.0)
+            }
+            Instruction::From(x, y, a) => {
+                let a = *map.get(a).unwrap();
+                v[a] = -1.0;
+                (*x as f64, *y as f64)
+            }
+        };
+        (v, rhs)
+    }
     fn get_others(
         &self,
         id: &str,
