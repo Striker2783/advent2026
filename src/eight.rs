@@ -4,6 +4,7 @@ pub fn run(p: &Path) {
     let s = fs::read_to_string(p).unwrap();
     let input = Input::parse(&s);
     println!("{}", solve(&input));
+    println!("{}", solve2(&input));
 }
 
 fn solve(input: &Input) -> String {
@@ -19,6 +20,26 @@ fn solve(input: &Input) -> String {
         .iter()
         .map(|b| char::from(*b))
         .collect()
+}
+
+fn solve2(input: &Input) -> String {
+    let new_start = (input.start as u64) + 100000000000000;
+    (new_start..(new_start + input.length as u64))
+        .map(|n| get_character(&input.seed, n))
+        .map(char::from)
+        .collect()
+}
+
+fn get_character(seed: &str, n: u64) -> u8 {
+    if n <= seed.len() as u64 {
+        return seed.as_bytes()[n as usize - 1];
+    }
+    let n2 = n - seed.len() as u64;
+    let t_i = (-1.0 + (1.0 + 8.0 * (n2 as f64)).sqrt()) / 2.0;
+    let t_i = t_i.ceil() as u64;
+    let t_n = (t_i * (t_i + 1)) / 2;
+    let n_i = t_n - n2;
+    get_character(seed, t_i + n_i)
 }
 
 #[derive(Debug)]
@@ -40,7 +61,7 @@ impl Input {
 
 #[cfg(test)]
 mod tests {
-    use crate::eight::{Input, solve};
+    use crate::eight::{Input, solve, solve2};
 
     const TEST: &str = "Seed: abcde
 Password start: 60
@@ -49,5 +70,10 @@ Password length: 8";
     fn test_solve() {
         let input = Input::parse(TEST);
         assert_eq!(solve(&input), "dceacbed".to_string());
+    }
+    #[test]
+    fn test_solve2() {
+        let input = Input::parse(TEST);
+        assert_eq!(solve2(&input), "edebcaac".to_string());
     }
 }
