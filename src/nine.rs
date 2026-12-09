@@ -53,92 +53,39 @@ fn blocked(c: u8, direction: usize) -> bool {
 fn solve(v: &[Vec<u8>]) -> u64 {
     let mut v = v.to_vec();
     deduce(&mut v);
+    print_v(&v);
     get_time(v)
 }
 
-fn is_valid2(v: &Vec<Vec<u8>>) -> bool {
-    let barriers = v.iter().flatten().filter(|b| **b == b'#').count();
-    let (n, m) = (v.len(), v[0].len());
-    let mut set = vec![vec![false; m]; n];
-    for i in 0..n {
-        'iter: for j in 0..m {
-            let mut slow = (i, j, 0);
-            let mut fast = (i, j, 0);
-            let mut count = 0;
-            loop {
-                slow.2 = step(v, &mut slow.0, &mut slow.1, slow.2);
-                count += 1;
-                if v[slow.0][slow.1] == b'.' || v[slow.0][slow.1] == b'#' {
-                    continue 'iter;
-                }
-                fast.2 = step(v, &mut fast.0, &mut fast.1, fast.2);
-                if v[fast.0][fast.1] == b'.' || v[fast.0][fast.1] == b'#' {
-                    continue 'iter;
-                }
-                fast.2 = step(v, &mut fast.0, &mut fast.1, fast.2);
-                if v[fast.0][fast.1] == b'.' || v[fast.0][fast.1] == b'#' {
-                    continue 'iter;
-                }
-                if (slow.0 == fast.0) && (slow.1 == fast.1) {
-                    break;
-                }
-            }
-            if count < (n * m) - barriers {
-                if count > 100 {
-                    println!("{count} {}", (n * m) - barriers - 1);
-                }
-                return false;
-            }
+fn get_loop_length(v: &Vec<Vec<u8>>, i: usize, j: usize) -> Option<usize> {
+    let mut count = 0;
+    let mut visited = vec![vec![false; v[0].len()]; v.len()];
+    let (mut i2, mut j2, mut dir) = (i, j, 0);
+    loop {
+        if visited[i2][j2] {
+            return None;
+        }
+        visited[i2][j2] = true;
+        count += 1;
+        dir = get_next(v[i2][j2], dir);
+        (i2, j2) = match dir {
+            0 => (i2 - 1, j2),
+            1 => (i2, j2 + 1),
+            2 => (i2 + 1, j2),
+            3 => (i2, j2 - 1),
+            _ => unreachable!(),
+        };
+        if v[i2][j2] == b'.' || v[i2][j2] == b'#' {
+            return None;
+        }
+        if i == i2 && j == j2 {
+            break;
+        }
+        if count == 100000 {
+            println!("HEY");
         }
     }
-    true
-}
-
-fn is_valid(v: &Vec<Vec<u8>>) -> bool {
-    let (n, m) = (v.len(), v[0].len());
-    let barriers = v.iter().flatten().filter(|b| **b == b'#').count();
-    let mut set = vec![vec![false; m]; n];
-    for i in 0..n {
-        'iter: for j in 0..m {
-            if v[i][j] == b'.' || v[i][j] == b'#' {
-                continue;
-            }
-            let (mut i2, mut j2) = (i, j);
-            let mut dir = 0;
-            let mut count = 0;
-            loop {
-                count += 1;
-                if v[i2][j2] == b'.' || v[i2][j2] == b'#' || set[i2][j2] {
-                    continue 'iter;
-                }
-                set[i2][j2] = true;
-                let new_dir = step(v, &mut i2, &mut j2, dir);
-                dir = new_dir;
-                if i2 == i && j2 == j {
-                    break;
-                }
-            }
-            if count < (n * m) - barriers {
-                if count > 100 {
-                    println!("{count} {}", (n * m) - barriers - 1);
-                }
-                return false;
-            }
-        }
-    }
-    true
-}
-
-fn step(v: &Vec<Vec<u8>>, i2: &mut usize, j2: &mut usize, dir: usize) -> usize {
-    let new_dir = get_next(v[*i2][*j2], dir);
-    (*i2, *j2) = match new_dir {
-        0 => (*i2 - 1, *j2),
-        1 => (*i2, *j2 + 1),
-        2 => (*i2 + 1, *j2),
-        3 => (*i2, *j2 - 1),
-        _ => unreachable!(),
-    };
-    new_dir
+    Some(count)
 }
 
 fn get_next(c: u8, dir: usize) -> usize {
@@ -203,8 +150,14 @@ fn deduce2(v: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> {
             found = true;
         });
     });
+    let barriers = v.iter().flatten().filter(|b| **b == b'#').count();
     if !found {
-        return Some(v);
+        let length = get_loop_length(&v, 0, 0)?;
+        if length == n * m - barriers {
+            return Some(v);
+        } else {
+            return None;
+        }
     }
     let chars_cw = get_chars(&v, i, j);
     for &(b, (connect1, connect2), _) in CHARACTERS {
@@ -214,8 +167,15 @@ fn deduce2(v: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> {
         let mut v_clone = v.clone();
         v_clone[i][j] = b;
         deduce(&mut v_clone);
-        if !is_valid2(&v_clone) {
-            continue;
+        if let Some(length) = get_loop_length(&v_clone, i, j) {
+            if length == n * m - barriers {
+                return Some(v_clone);
+            } else {
+                if length > 100 {
+                    println!("{length}");
+                }
+                continue;
+            }
         }
         if let Some(v) = deduce2(v_clone) {
             return Some(v);
@@ -305,7 +265,7 @@ fn parse(s: &str) -> Vec<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::nine::{parse, solve, solve2};
+    use crate::nine::{get_loop_length, parse, solve, solve2};
 
     const TEST: &str = "..........
 .|.F..|...
@@ -326,5 +286,12 @@ L...#...-.
     fn test_solve2() {
         let v = parse(TEST);
         assert_eq!(solve2(&v), 2663193);
+    }
+    #[test]
+    fn test_get_loop_length() {
+        let s = "F-----7\nL-----J";
+        let v = parse(s);
+        assert_eq!(get_loop_length(&v, 0, 0), Some(14));
+        assert_eq!(get_loop_length(&parse("F--.\nL--."), 0, 0), None);
     }
 }
